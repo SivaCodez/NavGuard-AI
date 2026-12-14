@@ -51,9 +51,10 @@ dialog h2{color:var(--red2);margin:0 2.2rem .6rem 0;font-size:20px}dialog h3{mar
 dialog p{margin:.55rem 0}dialog ul{list-style:disc;padding-left:1.2rem}dialog li{margin:.25rem 0}dialog::backdrop{background:rgba(0,0,0,.75)}
 .x{position:absolute;top:.7rem;right:.7rem;width:34px;height:34px;padding:0}
 .credit{margin:1.2rem 0 0;padding-top:.8rem;border-top:1px solid var(--line);font-weight:700;color:var(--red2)}
+@media(min-width:801px){[data-mode="drive"]:not(.nosearch) .side{grid-template-rows:minmax(0,55fr) minmax(0,45fr)}[data-mode="drive"]:not(.nosearch) .sensors{overflow:auto;min-height:0}}
 @media(max-width:800px){body{display:block;height:auto;min-height:100%}.app{display:flex;flex-direction:column}.side{display:contents}.search{order:1;max-height:46vh}.mapwrap{order:2;height:62vh;height:62dvh;flex:none}.sensors{order:3}.brand{font-size:19px}}
-</style></head><body data-mode="drive">
-<header class="top"><div class="l"><button id="menu" aria-label="Show or hide the search panel" aria-expanded="true"><span aria-hidden="true">☰</span> Search</button><h1 class="brand">NAVGUARD AI</h1></div>
+</style></head><body data-mode="drive" class="nosearch">
+<header class="top"><div class="l"><button id="menu" aria-label="Show or hide the search panel" aria-expanded="false"><span aria-hidden="true">☰</span> Search</button><h1 class="brand">NAVGUARD AI</h1></div>
 <div class="seg" role="tablist"><button id="m-drive" role="tab" aria-selected="true">Drive</button><button id="m-walk" role="tab" aria-selected="false">Walk</button></div>
 <div class="hr"><button id="off" aria-pressed="false" title="Turns dead reckoning on or off. It also switches on by itself when GNSS is lost."><span id="offt">GNSS on</span></button><button id="about">About</button></div></header>
 <div class="app">
@@ -204,7 +205,7 @@ function PDR(){
 if(typeof module!=='undefined')module.exports={PDR};
 (()=>{
 const $=q=>document.querySelector(q),msg=t=>$('#msg').textContent=t,lmsg=t=>$('#lmsg').textContent=t,wmsg=t=>$('#wmsg').textContent=t,R2D=180/Math.PI;
-const KB=[8.1,74.8,12.85,77.5],KMAX=[[7.6,74.2],[13.3,78]];   // Kerala bounds
+const KB=[8.1,74.8,12.85,77.5],INDIA=[[5,66],[38,99]];   // Kerala bounds
 const POP=[['Kochi',9.9312,76.2673],['Thiruvananthapuram',8.5241,76.9366],['Kozhikode',11.2588,75.7804],['Thrissur',10.5276,76.2144],['Munnar',10.0889,77.0595],['Alappuzha',9.4981,76.3388],['Kollam',8.8932,76.6141],['Kottayam',9.5916,76.5222],['Kannur',11.8745,75.3704],['Palakkad',10.7867,76.6548],['Wayanad (Kalpetta)',11.6103,76.083],['Varkala',8.7379,76.7163],['Kovalam',8.4004,76.9787],['Thekkady',9.6,77.1667],['Vagamon',9.686,76.904],['Athirappilly',10.285,76.5698]];
 let mode='drive',net=null,start=[9.9816,76.2999],from='Kochi (default)',dest=null,ri=null,tuns=[],selT=null,win=null,sim=null,playing=false,manual=false,follow=false;
 let acc=0,last=0,tick=0,dirty=false,inSeg=false,trailB=[],trailR=[],live=false,liveBuf=[],ios=false;
@@ -213,7 +214,7 @@ const ll=(x,y)=>[win.lat0+y/KM,win.lon0+x/win.kx0],wll=(x,y)=>[P.o[0]+y/KM,P.o[1
 const hav=(a,b)=>{const d=Math.PI/180;return 6371*Math.hypot((b[1]-a[1])*d*Math.cos((a[0]+b[0])/2*d),(b[0]-a[0])*d)};
 
 // ---- OpenStreetMap (Leaflet + OSM tiles) ----
-const map=L.map('map',{zoomControl:false,maxBounds:KMAX,minZoom:7,maxZoom:18}).setView([10.4,76.3],8);
+const map=L.map('map',{zoomControl:false,maxBounds:INDIA,minZoom:4,maxZoom:18}).setView([10.4,76.3],8);
 L.control.zoom({position:'bottomleft'}).addTo(map);
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
 const pl=(c,w,o)=>L.polyline([],{color:c,weight:w,opacity:o||1});
@@ -304,7 +305,7 @@ function walkFrame(){const now=performance.now()/1e3;P.lost=!!(started&&P.hd!==n
 // ---- mode, panels, header buttons ----
 function setMode(m){mode=m;document.body.dataset.mode=m;$('#m-drive').setAttribute('aria-selected',String(m==='drive'));$('#m-walk').setAttribute('aria-selected',String(m==='walk'));playing=false;setPlay();follow=false;
   if(m==='walk'){driveL.forEach(l=>l.remove());[pS,pD,mT,mE].forEach(l=>l.remove());[wC,wN,wT].forEach(l=>l.addTo(map));dots.forEach(d=>d.addTo(map));map.setMaxBounds(null);map.setMinZoom(3)}
-  else{[wC,wN,wT,mW].forEach(l=>l.remove());wOn=false;dots.forEach(d=>d.remove());map.setMaxBounds(KMAX);map.setMinZoom(7);driveL.forEach(l=>l.addTo(map));pS.addTo(map);if(dest)pD.addTo(map);rebuild()}
+  else{[wC,wN,wT,mW].forEach(l=>l.remove());wOn=false;dots.forEach(d=>d.remove());map.setMaxBounds(INDIA);map.setMinZoom(4);driveL.forEach(l=>l.addTo(map));pS.addTo(map);if(dest)pD.addTo(map);rebuild()}
   setTimeout(size,50)}
 $('#m-drive').onclick=()=>setMode('drive');$('#m-walk').onclick=()=>setMode('walk');
 $('#off').onclick=()=>{if(mode==='drive')manual=!manual;else P.tun=!P.tun};
