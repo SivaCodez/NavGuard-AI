@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>NAVGUARD AI</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+/* Dark palette: near-black surfaces, red as the main accent, amber for the navguard estimate, off-white text. No violet. */
+:root{--main:#d42a24;--red2:#ff5a52;--text:#ffb020;--accent:#f1ecea;--deep:#0b0b0c;--panel:#151516;--panel2:#212123;--line:#343436;--grid:#3d3d40;--raw:#ff3b30;--alert:#d42a24;color-scheme:dark}
+html,body{height:100%;margin:0}
+body{background:var(--deep);color:var(--accent);font:15px/1.45 system-ui,sans-serif;display:grid;grid-template-rows:auto minmax(0,1fr);padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);box-sizing:border-box}
+/* Floating header: always visible, never retracts */
+.top{position:sticky;top:calc(env(safe-area-inset-top,0px) + .5rem);z-index:3000;margin:.5rem;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem .8rem;padding:.55rem .9rem;background:rgba(21,21,22,.94);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);border:1px solid var(--line);border-bottom:2px solid var(--main);border-radius:14px;box-shadow:0 10px 28px rgba(0,0,0,.65)}
+.l,.hr,.seg{display:flex;align-items:center;gap:.5rem}.brand{margin:0;font-size:22px;font-weight:800;letter-spacing:.07em;color:var(--red2)}
+button,select{font:inherit;color:var(--accent);background:var(--panel2);border:2px solid var(--line);border-radius:999px;padding:.3rem .9rem;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--main)}
+button:disabled{opacity:.45;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+.seg button[aria-selected="true"]{background:var(--accent);color:#111;font-weight:700;border-color:var(--accent)}
+#off[aria-pressed="true"]{background:var(--alert);color:#fff;font-weight:700;border-color:var(--red2)}
+#menu{padding:.3rem .8rem}[data-mode="walk"] #menu{display:none}
+.app{display:grid;grid-template-columns:minmax(300px,380px) minmax(0,1fr);min-height:0}
+.side{display:grid;grid-template-rows:minmax(0,1fr) auto;min-height:0;overflow:auto;border-right:1px solid var(--line)}
+/* Only the search panel retracts. The phone sensor panel stays. */
+.nosearch .search.driveOnly{display:none}.nosearch[data-mode="drive"] .side{grid-template-rows:auto;align-content:start}
+.search{padding:.8rem;overflow:auto;min-height:0}.walkOnly,.driveOnly{}[data-mode="walk"] .driveOnly,[data-mode="drive"] .walkOnly{display:none!important}
+form{display:flex;gap:.4rem}input[type=search]{flex:1;min-width:0;font:inherit;color:var(--accent);background:var(--panel2);border:2px solid var(--line);border-radius:999px;padding:.45rem .9rem}input::placeholder{color:#8f8987}
+h2{font-size:16px;margin:.9rem 0 .4rem;font-weight:700;color:var(--red2)}.mut{color:var(--accent);opacity:.8;font-size:13px;margin:.4rem 0}
+ul{list-style:none;margin:0;padding:0}
+.res button,.pop button{display:grid;grid-template-columns:1fr auto;width:100%;text-align:left;border-radius:12px;margin:.25rem 0;padding:.5rem .8rem}
+.pop{display:grid;grid-template-columns:1fr 1fr;gap:.3rem}.pop button{margin:0;grid-template-columns:1fr}
+.t{font-weight:700}.k{opacity:.7;font-size:13px}.s{grid-column:1/-1;opacity:.7;font-size:12px}
+.sensors{padding:0 .9rem .9rem;border-top:2px solid var(--main);background:var(--panel)}
+.sh{display:flex;align-items:center;gap:.6rem;color:var(--red2);padding:.8rem 0 .5rem;font-size:18px;font-weight:700}
+.pill{padding:.1rem .7rem;border-radius:1rem;border:2px solid var(--text);color:var(--text);font-weight:600;font-size:13px}.pill.DR{border-color:var(--raw);color:var(--raw)}
+.sbody canvas{display:block;width:100%;background:#0e0e0f;border-radius:8px}#imu{height:150px}#err{height:115px;margin-top:.5rem}#nums{margin:.5rem 0;color:var(--accent);font-size:14px}
+.leg{display:flex;flex-wrap:wrap;gap:.2rem .9rem;color:var(--accent);font-size:13px;margin:0 0 .5rem}.leg i{display:inline-block;width:1rem;height:.3rem;margin-right:.35rem;vertical-align:middle}
+.mapwrap{position:relative;min-height:0}#map{position:absolute;inset:0;background:#161617}
+/* Dark map: the OSM tiles are inverted and dimmed, markers and lines stay as drawn */
+.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) grayscale(.35) brightness(.88) contrast(.92)}
+.leaflet-bar a,.leaflet-bar a:hover{background:var(--panel2);color:var(--accent);border-color:var(--line)}.leaflet-bar a:hover{background:#2c2c2f}
+.leaflet-control-attribution{background:rgba(0,0,0,.65)!important;color:#b9b2b0!important}.leaflet-control-attribution a{color:var(--red2)!important}
+.ctl{position:absolute;z-index:1000;top:10px;left:10px;max-width:calc(100% - 20px);display:flex;flex-wrap:wrap;align-items:center;gap:.4rem .9rem;background:rgba(21,21,22,.94);color:var(--accent);border:2px solid var(--main);border-radius:14px;padding:.4rem .8rem;box-sizing:border-box}
+.ctl label{display:flex;align-items:center;gap:.4rem;font-weight:600}.ctl select{background:var(--panel2);border-color:var(--line)}.ctl input[type=range]{width:110px;accent-color:var(--main)}
+#add{width:34px;height:34px;padding:0;font-size:22px;line-height:1;background:var(--main);color:#fff;border-color:var(--main)}
+#tl{display:flex;gap:.3rem;flex-wrap:wrap}#tl button{padding:.15rem .6rem;font-size:13px}#tl button[aria-pressed="true"]{background:var(--main);color:#fff;font-weight:700;border-color:var(--red2)}
+.pp{position:absolute;z-index:1000;right:10px;bottom:26px;display:flex;gap:.5rem;align-items:center}.pp button{width:44px;height:44px;padding:0;font-size:18px;border-color:var(--main);background:rgba(21,21,22,.94)}#play{width:56px;height:56px;font-size:22px;background:var(--main);color:#fff}
+[data-mode="walk"] .ctl,[data-mode="walk"] .pp{display:none}
+.veh svg{width:28px;height:28px;stroke:#fff;stroke-width:1.5;stroke-linejoin:round}.veh div{width:28px;height:28px}.veh.est svg{fill:#ffb020}.veh.truth svg{fill:none;stroke:#ddd;stroke-width:2}
+.pin{border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #000a}.pin.s{background:#f1ecea}.pin.d{background:#ff3b30}
+dialog{position:fixed;border:3px solid var(--main);border-radius:14px;background:var(--panel);color:var(--accent);width:min(560px,92vw);max-height:86vh;overflow:auto;padding:1.2rem 1.3rem;box-sizing:border-box}
+dialog h2{color:var(--red2);margin:0 2.2rem .6rem 0;font-size:20px}dialog h3{margin:1.1rem 0 .3rem;font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--text)}
+dialog p{margin:.55rem 0}dialog ul{list-style:disc;padding-left:1.2rem}dialog li{margin:.25rem 0}dialog::backdrop{background:rgba(0,0,0,.75)}
+.x{position:absolute;top:.7rem;right:.7rem;width:34px;height:34px;padding:0}
+.credit{margin:1.2rem 0 0;padding-top:.8rem;border-top:1px solid var(--line);font-weight:700;color:var(--red2)}
+@media(max-width:800px){body{display:block;height:auto;min-height:100%}.app{display:flex;flex-direction:column}.side{display:contents}.search{order:1;max-height:46vh}.mapwrap{order:2;height:62vh;height:62dvh;flex:none}.sensors{order:3}.brand{font-size:19px}}
+</style></head><body data-mode="drive">
+<header class="top"><div class="l"><button id="menu" aria-label="Show or hide the search panel" aria-expanded="true"><span aria-hidden="true">☰</span> Search</button><h1 class="brand">NAVGUARD AI</h1></div>
+<div class="seg" role="tablist"><button id="m-drive" role="tab" aria-selected="true">Drive</button><button id="m-walk" role="tab" aria-selected="false">Walk</button></div>
+<div class="hr"><button id="off" aria-pressed="false" title="Turns dead reckoning on or off. It also switches on by itself when GNSS is lost."><span id="offt">GNSS on</span></button><button id="about">About</button></div></header>
+<div class="app">
+<aside class="side">
+<section class="search driveOnly"><form id="sf"><input id="q" type="search" placeholder="Search your destination" autocomplete="off" aria-label="Search your destination"><button>Go</button></form>
+<p id="from" class="mut"></p><p id="msg" class="mut"></p>
+<div id="resbox" hidden><h2>Search results</h2><ul id="res" class="res"></ul></div>
+<h2>Popular destinations</h2><div id="pop" class="pop"></div></section>
+<section class="search walkOnly"><h2 style="margin-top:0">Walking tracker</h2>
+<p class="mut">Uses your phone’s real motion sensors and GPS. Start the sensors, stand still for 3 seconds, then walk 10 to 20 m outdoors so GPS can set the heading and step length. Then press the GNSS button to ignore GPS and keep walking: the estimate runs on the sensors alone.</p>
+<div class="l"><button id="wstart">Start sensors</button><button id="wreset">Reset path</button></div><p id="wmsg" class="mut"></p></section>
+<section class="sensors" id="sens"><div class="sh"><span>Phone sensor data</span><span id="mode" class="pill">…</span></div>
+<div class="sbody"><div class="leg"><span><i style="background:var(--text)"></i>navguard estimate</span><span><i style="background:var(--raw)"></i>raw dead reckoning</span><span><i style="background:var(--accent)"></i>sensor traces</span></div>
+<canvas id="imu"></canvas><canvas id="err"></canvas><p id="nums"></p><button id="live" class="driveOnly">Show my phone’s sensors</button><p id="lmsg" class="mut"></p></div></section>
+</aside>
+<main class="mapwrap"><div id="map"></div>
+<div class="ctl"><label>Speed <select id="spd"><option value="1">×1</option><option value="5">×5</option><option value="10" selected>×10</option><option value="30">×30</option><option value="60">×60</option></select></label>
+<label>Tunnel length <input id="len" type="range" min="100" max="2000" step="100" value="400"><output id="lenv">400 m</output></label>
+<div id="tl" aria-label="Tunnels"></div><button id="rm" title="Remove the selected tunnel" hidden>Remove</button><button id="add" title="Add another tunnel" aria-label="Add another tunnel" disabled>+</button></div>
+<div class="pp"><button id="reset" aria-label="Restart drive">↺</button><button id="play" aria-label="Play" disabled>▶</button></div></main>
+</div>
+<dialog id="dlg" aria-labelledby="abt"><form method="dialog"><button class="x" aria-label="Close">✕</button></form><h2 id="abt">About NAVGUARD AI</h2>
+<p>NAVGUARD AI is a browser-based demo of what a navigation system does when satellite signal disappears. In tunnels, under flyovers and between tall buildings, GNSS (GPS) drops out and a plain navigation app loses the vehicle. NAVGUARD AI keeps estimating the position from the phone’s own motion sensors and shows, side by side, how much better that estimate is than raw sensor integration.</p>
+<p>In Drive mode you search a destination in Kerala, get a real road route, and play a simulated drive along it. You can place up to four tunnels on the route and change their length. Inside a tunnel GNSS is switched off, and an Extended Kalman Filter fuses gyroscope and accelerometer data. A small neural network, trained in the browser on simulated drives, estimates speed from the sensor readings alone and feeds it to the filter as an extra measurement. The error chart compares the raw dead reckoning drift with the NAVGUARD estimate.</p>
+<p>In Walk mode the same idea runs on the real motion sensors and GPS of your phone. It detects steps, tracks heading, learns the gyroscope bias and your step length while GPS is available, and then keeps tracking when you turn GNSS off, while still logging GPS so the drift can be measured.</p>
+<h3>Languages</h3>
+<ul><li>HTML5 and CSS3</li><li>JavaScript (plain ES2020, no framework, no build step)</li></ul>
+<h3>Libraries</h3>
+<ul><li>Leaflet 1.9.4 for the interactive map</li><li>Canvas 2D for the live sensor and error charts</li><li>Extended Kalman Filter, neural network and pedestrian dead reckoning written from scratch, with no machine learning library</li></ul>
+<h3>APIs and data</h3>
+<ul><li>OpenStreetMap tile server for map tiles</li><li>Nominatim (OpenStreetMap) for destination search</li><li>OSRM public routing API for road routes</li><li>Browser Geolocation API for GPS</li><li>DeviceMotion Event API for accelerometer and gyroscope</li><li>Screen Wake Lock API to keep the screen on while walking</li></ul>
+<p class="credit">Creative Partner : CODECRASHERS, Intelligence Partner : Claude AI</p></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+const HZ=20,DT=1/HZ,TAU=2*Math.PI,N=6,KM=110574;
+const wrap=a=>a-TAU*Math.floor((a+Math.PI)/TAU);
+function rng(seed){let a=seed>>>0;const u=()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};return{u,n:()=>Math.sqrt(-2*Math.log(u()+1e-12))*Math.cos(TAU*u())}}
+
+// Road from 1 m spaced points [x,y] (metres). Heading is smoothed so yaw rate and lateral acceleration stay realistic.
+function roadFromPts(pts){
+  const n=pts.length,L=n-1,sm=a=>a.map((_,i)=>{let s=0,c=0;for(let j=Math.max(0,i-10);j<=Math.min(L,i+10);j++){s+=a[j];c++}return s/c});
+  let th=pts.map((_,i)=>{const a=pts[Math.max(0,i-4)],b=pts[Math.min(L,i+4)];return Math.atan2(b[1]-a[1],b[0]-a[0])});
+  for(let i=1;i<n;i++)th[i]=th[i-1]+wrap(th[i]-th[i-1]);
+  th=sm(th);const dth=sm(th.map((_,i)=>{const a=Math.max(0,i-5),b=Math.min(L,i+5);return(th[b]-th[a])/(b-a||1)}));
+  const lerp=(A,s)=>{s=Math.max(0,Math.min(s,L-1e-6));const i=Math.floor(s),f=s-i;return A[i]+(A[i+1]-A[i])*f};
+  return{L,pts,th:s=>lerp(th,s),dth:s=>lerp(dth,s),at:s=>{s=Math.max(0,Math.min(s,L-1e-6));const i=Math.floor(s),f=s-i;return[pts[i][0]+(pts[i+1][0]-pts[i][0])*f,pts[i][1]+(pts[i+1][1]-pts[i][1])*f]}};
+}
+function trainRoad(ph,k,L=1500){const th=s=>k*(1.2*Math.sin(s/150+ph[0])+.9*Math.sin(s/45+ph[1])),pts=[[0,0]];let x=0,y=0;
+  for(let s=1;s<=L;s++){const t=th(s-.5);x+=Math.cos(t);y+=Math.sin(t);pts.push([x,y])}return roadFromPts(pts)}
+
+// Cut a window out of an OSRM route (coords = [[lon,lat],...]) and resample it at 1 m in a local east/north frame.
+function routeInfo(coords){const kx=111320*Math.cos(coords[0][1]*Math.PI/180),cum=[0];
+  for(let i=1;i<coords.length;i++)cum.push(cum[i-1]+Math.hypot((coords[i][0]-coords[i-1][0])*kx,(coords[i][1]-coords[i-1][1])*KM));
+  return{coords,cum,L:cum[cum.length-1],kx}}
+function routeWindow(ri,a,b){const{coords,cum,kx}=ri,pts=[];let j=1;
+  const ll=s=>{while(j<cum.length-1&&cum[j]<s)j++;const f=(s-cum[j-1])/((cum[j]-cum[j-1])||1);return[coords[j-1][0]+(coords[j][0]-coords[j-1][0])*f,coords[j-1][1]+(coords[j][1]-coords[j-1][1])*f]};
+  const o=ll(a),kx0=111320*Math.cos(o[1]*Math.PI/180);
+  for(let s=a;s<=b;s++){const p=ll(s);pts.push([(p[0]-o[0])*kx0,(p[1]-o[1])*KM])}
+  return{R:roadFromPts(pts),lat0:o[1],lon0:o[0],kx0,a}}
+
+// EKF: x = [east, north, heading, speed, gyro bias, accel bias]. Flat 6x6 arrays for speed. `off` hides the jump when GNSS returns.
+const mul=(A,B,C)=>{for(let i=0;i<N;i++)for(let j=0;j<N;j++){let s=0;for(let k=0;k<N;k++)s+=A[i*N+k]*B[k*N+j];C[i*N+j]=s}};
+function EKFx(x0,estBa){const e={x:Float64Array.from([...x0,0]),P:new Float64Array(36),F:new Float64Array(36),T:new Float64Array(36),off:[0,0]};
+  [9,9,.01,1,1e-4,estBa?.01:0].forEach((v,i)=>e.P[i*N+i]=v);
+  e.pred=function(dt,w,a){const[x,y,p,v,b,ba]=this.x,c=Math.cos(p),s=Math.sin(p),F=this.F,P=this.P,T=this.T;
+    this.x[0]=x+v*c*dt;this.x[1]=y+v*s*dt;this.x[2]=wrap(p+(w-b)*dt);this.x[3]=Math.max(v+(a-ba)*dt,0);
+    F.fill(0);for(let i=0;i<N;i++)F[i*N+i]=1;F[2]=-v*s*dt;F[3]=c*dt;F[N+2]=v*c*dt;F[N+3]=s*dt;F[2*N+4]=-dt;F[3*N+5]=-dt;
+    mul(F,P,T);for(let i=0;i<N;i++)for(let j=0;j<N;j++){let q=0;for(let k=0;k<N;k++)q+=T[i*N+k]*F[j*N+k];P[i*N+j]=q}
+    [.01,.01,1e-4,.25,1e-8,estBa?4e-6:0].forEach((q,i)=>P[i*N+i]+=q*dt)};
+  e.upd=function(j,z,r){const P=this.P,y=j==2?wrap(z-this.x[2]):z-this.x[j],S=P[j*N+j]+r,K=[],Pj=[];
+    for(let i=0;i<N;i++){K[i]=P[i*N+j]/S;Pj[i]=P[j*N+i]}
+    for(let i=0;i<N;i++){this.x[i]+=K[i]*y;for(let k=0;k<N;k++)P[i*N+k]-=K[i]*Pj[k]}this.x[2]=wrap(this.x[2])};
+  e.gnss=function(g){const p=[this.x[0],this.x[1]];this.upd(0,g[0],9);this.upd(1,g[1],9);this.upd(3,g[2],.09);this.upd(2,g[3],.0025);
+    this.off[0]-=this.x[0]-p[0];this.off[1]-=this.x[1]-p[1]};
+  return e}
+
+// Small neural net: 3 IMU-only features -> speed/10.
+function Net(seed){const r=rng(seed),H=12,g=()=>.5*r.n();
+  const W1=Array.from({length:H},()=>[g(),g(),g()]),b1=Array(H).fill(0),W2=Array.from({length:H},g);let b2=.9;
+  const hid=f=>W1.map((w,i)=>Math.tanh(w[0]*f[0]+w[1]*f[1]+w[2]*f[2]+b1[i]));
+  return{f:f=>hid(f).reduce((a,h,i)=>a+h*W2[i],b2),
+    fit(f,y,lr){const h=hid(f),e=h.reduce((a,v,i)=>a+v*W2[i],b2)-y;
+      for(let i=0;i<H;i++){const d=e*W2[i]*(1-h[i]*h[i]);W2[i]-=lr*e*h[i];b1[i]-=lr*d;for(let k=0;k<3;k++)W1[i][k]-=lr*d*f[k]}b2-=lr*e}}}
+
+// Stepper for one drive along road R. o = {seed, pv, tun:[s0,s1]|null, net, manual:()=>bool}. Call step() once per 1/20 s.
+function Sim(R,o){
+  const r=rng(o.seed),pv=o.pv||0,sp=s=>(9+2.5*Math.cos(s/95+pv))/(1+25*Math.abs(R.dth(s))),T=o.tuns||[];
+  let bg=.012+.004*r.n(),s=0,i=0,v=sp(0),wS=0,latS=0,fwdS=0,done=false;
+  const th0=R.th(0),B=EKFx([0,0,th0,v,0],true),raw=[0,0,th0,v],dist=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+  const out={tr:[],raw:[],b:[],bh:[],th:[],imu:[],dr:[],v:[],er:[],eb:[],samples:[],mx:20};
+  const step=()=>{
+    if(s>=R.L-2){done=true;return false}
+    const inT=T.some(t=>s>=t[0]&&s<=t[1]),off=inT||!!(o.manual&&o.manual()),sO=s;v=sp(sO);s+=v*DT;
+    const a=(sp(s)-v)/DT,w=R.dth(sO)*v;bg+=2e-4*Math.sqrt(DT)*r.n();
+    const g=w+bg+.008*r.n(),af=a+.08+.2*r.n(),al=v*w+.2*r.n();            // gyro bias, accel bias, noise
+    B.pred(DT,g,af);
+    raw[2]+=g*DT;raw[3]=Math.max(raw[3]+af*DT,0);raw[0]+=raw[3]*Math.cos(raw[2])*DT;raw[1]+=raw[3]*Math.sin(raw[2])*DT;
+    wS+=.1*(g-B.x[4]-wS);latS+=.1*(al-latS);fwdS+=.1*(af-fwdS);
+    const f=[Math.min(Math.abs(latS)/Math.max(Math.abs(wS),.03),25)/10,Math.abs(wS)*5,fwdS/2],P=R.at(s);
+    if(i%HZ===0&&!off){B.gnss([P[0]+3*r.n(),P[1]+3*r.n(),sp(s)+.3*r.n(),R.th(s)+.05*r.n()]);for(let k=0;k<4;k++)raw[k]=B.x[k]}
+    if(off&&o.net&&i%10===0&&Math.abs(wS)>.06)B.upd(3,o.net.f(f)*10,1.5);      // AI speed as a measurement
+    if(!o.net&&Math.abs(wS)>.06&&i%5===0)out.samples.push([f,sp(s)/10]);
+    B.off[0]*=Math.exp(-DT/2);B.off[1]*=Math.exp(-DT/2);
+    const dB=[B.x[0]+B.off[0],B.x[1]+B.off[1]],er=dist(raw,P),eb=dist(dB,P);
+    out.tr.push(P);out.raw.push(raw.slice(0,2));out.b.push(dB);out.bh.push(B.x[2]);out.th.push(R.th(s));out.imu.push([g,af,al]);out.dr.push(off?1:0);out.v.push(v);
+    out.er.push(er);out.eb.push(eb);out.mx=Math.max(out.mx,er,eb);i++;return true};
+  return{out,step,R,get done(){return done}}}
+const simulate=(R,o)=>{const S=Sim(R,o);while(S.step());return S.out};
+
+function trainNet(){
+  const net=Net(7),S=[];
+  for(let k=1;k<=6;k++){const r=rng(k*13);S.push(...simulate(trainRoad([TAU*r.u(),TAU*r.u()],.3+1.0*r.u()),{seed:k,pv:TAU*r.u()}).samples)}
+  const r=rng(3);for(let e=0;e<40;e++){S.sort(()=>r.u()-.5);for(const[f,y]of S)net.fit(f,y,.01)}
+  return net}
+if(typeof module!=='undefined')module.exports={Sim,simulate,trainNet,trainRoad,roadFromPts,routeInfo,routeWindow};
+const D2R=Math.PI/180;
+// Pedestrian dead reckoning from raw phone IMU. Axes: x = east, y = north (metres), heading = bearing (rad, clockwise from north).
+// While GPS is on it learns: starting heading, gyro bias, step length. In "tunnel" mode GPS is logged (as ground truth) but never used.
+function PDR(){
+  const s={up:null,bias:0,hd:null,sl:.7,steps:0,x:0,y:0,o:null,t:null,dev:0,armed:true,tStep:-9,tUsed:-99,last:null,steps0:0,tun:false,trail:[],truth:[],err:[],wz:0};
+  const xy=(lat,lon)=>[(lon-s.o[1])*Math.cos(s.o[0]*D2R)*111320,(lat-s.o[0])*110574];
+  s.imu=(t,a,g)=>{
+    const dt=s.t===null?0:t-s.t;s.t=t;if(!(dt>0&&dt<.2))return;
+    s.up=s.up?s.up.map((v,i)=>.98*v+.02*a[i]):a.slice();
+    const un=Math.hypot(...s.up),m=Math.hypot(...a),wz=(g[0]*s.up[0]+g[1]*s.up[1]+g[2]*s.up[2])/un;   // yaw rate about gravity, CCW positive
+    s.wz=wz;s.dev+=.3*(m-un-s.dev);
+    if(Math.abs(s.dev)<.3&&Math.abs(wz)<.06&&t-s.tStep>1.5)s.bias+=(wz-s.bias)*Math.min(1,dt/3);   // standing still: measure gyro bias
+    if(s.hd!==null)s.hd=wrap(s.hd-(wz-s.bias)*dt);
+    if(s.armed&&s.dev>1.2&&t-s.tStep>.3){s.armed=false;s.tStep=t;s.steps++;s.stepped=true;
+      if(s.hd!==null){s.x+=s.sl*Math.sin(s.hd);s.y+=s.sl*Math.cos(s.hd);s.trail.push([s.x,s.y,(s.tun||s.lost)?1:0])}}
+    else if(s.dev<.4)s.armed=true;
+  };
+  s.gps=(t,lat,lon,acc,speed,course)=>{
+    if(!s.o)s.o=[lat,lon];const[e,n]=xy(lat,lon);s.truth.push([e,n,t,(s.tun||s.lost)?1:0]);
+    const moving=speed>.8&&course!=null;
+    if(s.hd!==null)s.err.push([t,Math.hypot(e-s.x,n-s.y),(s.tun||s.lost)?1:0]);
+    if(s.tun)return;
+    if(s.hd===null){if(moving){s.hd=course*D2R;s.x=e;s.y=n}else return}
+    const K=(t-s.tUsed>5?.6:.25)*(acc>30?.3:1);s.x+=K*(e-s.x);s.y+=K*(n-s.y);
+    if(moving&&acc<=20){const er=wrap(course*D2R-s.hd);                                                // GPS course is noisy at walking speed: gate it, keep gains small
+      if(Math.abs(er)<1){s.hd=wrap(s.hd+.15*er);if(Math.abs(s.wz-s.bias)<.12)s.bias=Math.max(-.03,Math.min(.03,s.bias+.002*er))}}   // learn bias only while walking straight
+    if(s.last&&speed>.5){const ns=s.steps-s.steps0;if(ns>=1){const q=speed*(t-s.last)/ns;if(q>.3&&q<1.4)s.sl+=.1*(q-s.sl)}}  // step length from GPS speed
+    s.last=t;s.steps0=s.steps;s.tUsed=t;s.trail.push([s.x,s.y,0]);
+  };
+  s.reset=()=>Object.assign(s,{hd:null,x:0,y:0,o:null,trail:[],truth:[],err:[],steps:0,last:null,steps0:0,tUsed:-99});
+  return s;
+}
+if(typeof module!=='undefined')module.exports={PDR};
+(()=>{
+const $=q=>document.querySelector(q),msg=t=>$('#msg').textContent=t,lmsg=t=>$('#lmsg').textContent=t,wmsg=t=>$('#wmsg').textContent=t,R2D=180/Math.PI;
+const KB=[8.1,74.8,12.85,77.5],KMAX=[[7.6,74.2],[13.3,78]];   // Kerala bounds
+const POP=[['Kochi',9.9312,76.2673],['Thiruvananthapuram',8.5241,76.9366],['Kozhikode',11.2588,75.7804],['Thrissur',10.5276,76.2144],['Munnar',10.0889,77.0595],['Alappuzha',9.4981,76.3388],['Kollam',8.8932,76.6141],['Kottayam',9.5916,76.5222],['Kannur',11.8745,75.3704],['Palakkad',10.7867,76.6548],['Wayanad (Kalpetta)',11.6103,76.083],['Varkala',8.7379,76.7163],['Kovalam',8.4004,76.9787],['Thekkady',9.6,77.1667],['Vagamon',9.686,76.904],['Athirappilly',10.285,76.5698]];
+let mode='drive',net=null,start=[9.9816,76.2999],from='Kochi (default)',dest=null,ri=null,tuns=[],selT=null,win=null,sim=null,playing=false,manual=false,follow=false;
+let acc=0,last=0,tick=0,dirty=false,inSeg=false,trailB=[],trailR=[],live=false,liveBuf=[],ios=false;
+const P=PDR();let started=false,wbuf=[],gpsMsg='GPS: waiting',lastFix=0,dots=[],wlen=-1,wsel=false,nIMU=0,wOn=false;
+const ll=(x,y)=>[win.lat0+y/KM,win.lon0+x/win.kx0],wll=(x,y)=>[P.o[0]+y/KM,P.o[1]+x/(111320*Math.cos(P.o[0]*Math.PI/180))];
+const hav=(a,b)=>{const d=Math.PI/180;return 6371*Math.hypot((b[1]-a[1])*d*Math.cos((a[0]+b[0])/2*d),(b[0]-a[0])*d)};
+
+// ---- OpenStreetMap (Leaflet + OSM tiles) ----
+const map=L.map('map',{zoomControl:false,maxBounds:KMAX,minZoom:7,maxZoom:18}).setView([10.4,76.3],8);
+L.control.zoom({position:'bottomleft'}).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
+const pl=(c,w,o)=>L.polyline([],{color:c,weight:w,opacity:o||1});
+const routeL=pl('#f1ecea',8,.3),tunL=pl('#000',11,.9),tunD=L.polyline([],{color:'#fff',weight:2,dashArray:'4 8'}),tunS=L.polyline([],{color:'#ffb020',weight:3,dashArray:'4 8'});
+const trailCL=pl('#000',10,.75),trailRL=pl('#ff3b30',5),trailBL=pl('#ffb020',5),driveL=[routeL,tunL,tunD,tunS,trailCL,trailRL,trailBL];driveL.forEach(l=>l.addTo(map));
+const wC=pl('#000',10,.75),wN=pl('#ffb020',5),wT=pl('#ff3b30',5);
+const car=c=>L.divIcon({className:'veh '+c,html:'<div><svg viewBox="0 0 24 24"><path d="M12 2l8 19-8-5-8 5z"/></svg></div>',iconSize:[28,28],iconAnchor:[14,14]}),pin=c=>L.divIcon({className:'pin '+c,iconSize:[14,14],iconAnchor:[7,7]});
+const mT=L.marker([0,0],{icon:car('truth'),interactive:false,zIndexOffset:500}),mE=L.marker([0,0],{icon:car('est'),interactive:false,zIndexOffset:600}),mW=L.marker([0,0],{icon:car('est'),interactive:false,zIndexOffset:600});
+const pS=L.marker(start,{icon:pin('s'),interactive:false}).addTo(map),pD=L.marker([0,0],{icon:pin('d'),interactive:false});
+const rot=(m,deg)=>{const e=m.getElement();if(e&&e.firstChild)e.firstChild.style.transform='rotate('+deg+'deg)'};
+map.on('dragstart',()=>follow=false);
+map.on('click',e=>{if(mode!=='drive'||!ri||!selT||playing)return;selT.c=project(e.latlng);rebuild()});
+
+// ---- location, popular places, search (Nominatim), routing (OSRM) ----
+const upFrom=()=>$('#from').textContent='From: '+from;
+function renderPop(){const el=$('#pop');el.replaceChildren();
+  POP.map(p=>({p,d:hav(start,[p[1],p[2]])})).sort((a,b)=>a.d-b.d).forEach(({p,d})=>{const b=document.createElement('button'),t=document.createElement('span'),k=document.createElement('span');
+    t.className='t';t.textContent=p[0];k.className='k';k.textContent=d.toFixed(d<10?1:0)+' km away';b.append(t,k);b.onclick=()=>pick({name:p[0],lat:p[1],lon:p[2]});el.append(b)})}
+if(navigator.geolocation)navigator.geolocation.getCurrentPosition(p=>{const c=[p.coords.latitude,p.coords.longitude];
+  if(c[0]>=KB[0]&&c[0]<=KB[2]&&c[1]>=KB[1]&&c[1]<=KB[3]){start=c;from='your location'}else from='Kochi (you seem to be outside Kerala)';pS.setLatLng(start);upFrom();renderPop()},()=>{from='Kochi (location unavailable)';upFrom()},{timeout:8000});
+upFrom();renderPop();
+$('#sf').onsubmit=async e=>{e.preventDefault();const q=$('#q').value.trim();if(!q)return;msg('Searching OpenStreetMap…');$('#res').replaceChildren();$('#resbox').hidden=true;
+  try{const j=await(await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&countrycodes=in&accept-language=en&bounded=1&viewbox='+KB[1]+','+KB[2]+','+KB[3]+','+KB[0]+'&q='+encodeURIComponent(q))).json();
+    if(!j.length){msg('No places found in Kerala for “'+q+'”.');return}
+    msg(j.length+' places in Kerala, nearest first. Tap one to route there.');$('#resbox').hidden=false;
+    j.map(r=>({r,d:hav(start,[+r.lat,+r.lon])})).sort((a,b)=>a.d-b.d).forEach(({r,d})=>{
+      const li=document.createElement('li'),b=document.createElement('button'),t=document.createElement('span'),k=document.createElement('span'),s=document.createElement('span'),p=r.display_name.split(',').map(x=>x.trim());
+      t.className='t';t.textContent=r.name||p[0];k.className='k';k.textContent=d.toFixed(d<10?1:0)+' km';s.className='s';s.textContent=p.slice(1,4).join(', ');
+      b.append(t,k,s);b.onclick=()=>pick(r);li.append(b);$('#res').append(li)})
+  }catch(err){msg('Could not reach OpenStreetMap search. Check your internet connection.')}};
+async function pick(r){dest=[+r.lat,+r.lon];msg('Finding a road route…');
+  try{const j=await(await fetch(`https://router.project-osrm.org/route/v1/driving/${start[1]},${start[0]};${dest[1]},${dest[0]}?overview=full&geometries=geojson`)).json();
+    if(j.code!=='Ok')throw 0;ri=routeInfo(j.routes[0].geometry.coordinates);
+    routeL.setLatLngs(ri.coords.map(c=>[c[1],c[0]]));pD.setLatLng(dest).addTo(map);map.fitBounds(routeL.getBounds(),{padding:[40,40]});
+    const len=+$('#len').value;tuns=[];selT=null;if(ri.L>=2600){selT={c:Math.min(Math.max(ri.L*.4,1800+len/2),ri.L-1500-len/2),len};tuns=[selT]}
+    msg((r.name||'Destination')+': '+(ri.L/1000).toFixed(1)+' km by road.'+(tuns.length?' A tunnel was added. Click the road to move it, or press + for more.':' Too short for a tunnel demo (needs 2.6 km).'));
+    rebuild()}catch(err){msg('Could not get a road route. Try another place or check your connection.')}}
+function project(p){const{coords,cum,kx}=ri;let best=1e18,bs=0;
+  for(let i=1;i<coords.length;i++){const ax=coords[i-1][0],ay=coords[i-1][1],dx=(coords[i][0]-ax)*kx,dy=(coords[i][1]-ay)*KM,px=(p.lng-ax)*kx,py=(p.lat-ay)*KM,l2=dx*dx+dy*dy||1,t=Math.max(0,Math.min(1,(px*dx+py*dy)/l2)),d=Math.hypot(px-t*dx,py-t*dy);if(d<best){best=d;bs=cum[i-1]+t*Math.sqrt(l2)}}return bs}
+
+// ---- simulated drive with any number of tunnels ----
+function layout(){tuns.sort((a,b)=>a.c-b.c);let end=0;tuns=tuns.filter(t=>{t.c=Math.max(t.c,end+600+t.len/2);if(t.c+t.len/2>ri.L-400)return false;end=t.c+t.len/2;return true});if(!tuns.includes(selT))selT=tuns[tuns.length-1]||null}
+function renderTl(){const el=$('#tl');el.replaceChildren();if(selT){$('#len').value=selT.len;$('#lenv').textContent=selT.len+' m'}
+  tuns.forEach((t,i)=>{const b=document.createElement('button');b.textContent='T'+(i+1);b.setAttribute('aria-pressed',String(t===selT));b.onclick=()=>{selT=t;renderTl();rebuild()};el.append(b)});$('#rm').hidden=!selT}
+function rebuild(){playing=false;setPlay();acc=0;trailB=[];trailR=[];inSeg=false;[trailBL,trailCL,trailRL,tunL,tunD,tunS].forEach(l=>l.setLatLngs([]));
+  if(ri)layout();renderTl();$('#add').disabled=!ri||ri.L<2600;
+  if(!ri||!net){sim=null;mT.remove();mE.remove();return}
+  let a=0,b=Math.min(ri.L,3500),tl=[];
+  if(tuns.length){const f=tuns[0],z=tuns[tuns.length-1];a=Math.max(0,f.c-f.len/2-1500);b=Math.min(ri.L,z.c+z.len/2+1200);tl=tuns.map(t=>[t.c-t.len/2-a,t.c+t.len/2-a])}
+  win=routeWindow(ri,a,b);sim=Sim(win.R,{seed:5,pv:.7,tuns:tl,net,manual:()=>manual});
+  const seg=t=>win.R.pts.slice(Math.floor(t[0]),Math.floor(t[1])+1).map(p=>ll(p[0],p[1]));
+  tunL.setLatLngs(tl.map(seg));tunD.setLatLngs(tl.map(seg));tunS.setLatLngs(selT?[seg(tl[tuns.indexOf(selT)])]:[]);
+  if(mode==='drive'){mT.addTo(map);mE.addTo(map)}$('#play').disabled=false}
+const setPlay=()=>{$('#play').textContent=playing?'⏸':'▶';$('#play').setAttribute('aria-label',playing?'Pause':'Play')};
+$('#play').onclick=()=>{if(!sim)return;if(sim.done)rebuild();playing=!playing;setPlay();if(playing&&sim.out.tr.length<2){map.setView(ll(...win.R.at(0)),15);follow=true}};
+$('#reset').onclick=rebuild;
+$('#add').onclick=()=>{if(!ri)return;if(tuns.length>=4){msg('Four tunnels is the maximum.');return}const len=+$('#len').value,
+  c=tuns.length?Math.max(...tuns.map(t=>t.c+t.len/2))+1800+len/2:Math.max(ri.L*.4,1800+len/2);
+  if(c+len/2>ri.L-400){msg('No room for another tunnel on this route.');return}selT={c,len};tuns.push(selT);rebuild()};
+$('#rm').onclick=()=>{tuns=tuns.filter(t=>t!==selT);selT=tuns[tuns.length-1]||null;rebuild()};
+$('#len').oninput=()=>$('#lenv').textContent=$('#len').value+' m';
+$('#len').onchange=()=>{if(selT){selT.len=+$('#len').value;rebuild()}};
+
+// ---- walking: real phone sensors ----
+function onMotion(e){const a=e.accelerationIncludingGravity,g=e.rotationRate;if(!a||a.x==null||!g||g.alpha==null)return;nIMU++;
+  const k=ios?-1:1,r=Math.PI/180;P.stepped=false;P.imu(performance.now()/1e3,[k*a.x,k*a.y,k*a.z],[g.beta*r,g.gamma*r,g.alpha*r]);
+  wbuf.push([P.wz*R2D,P.dev,P.stepped?1:0]);if(wbuf.length>200)wbuf.shift()}
+function onGps(p){const c=p.coords,t=performance.now()/1e3;lastFix=t;gpsMsg='GPS accuracy '+c.accuracy.toFixed(0)+' m';
+  P.gps(t,c.latitude,c.longitude,c.accuracy,c.speed||0,Number.isFinite(c.heading)?c.heading:null);
+  if(mode!=='walk')return;const q=[c.latitude,c.longitude];
+  dots.push(L.circleMarker(q,{radius:4,weight:1,color:'#444',fillColor:'#bbb',fillOpacity:P.tun?0:.85}).addTo(map));if(dots.length>300)dots.shift().remove();
+  if(!wsel){wsel=true;map.setView(q,18);follow=true}}
+$('#wstart').onclick=async()=>{if(started)return;ios=typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function';
+  try{if(ios&&await DeviceMotionEvent.requestPermission()!=='granted'){wmsg('Motion permission was denied.');return}}catch(e){wmsg('Motion permission error: '+e.message);return}
+  started=true;addEventListener('devicemotion',onMotion);
+  if(navigator.geolocation)navigator.geolocation.watchPosition(onGps,e=>gpsMsg='GPS error: '+e.message,{enableHighAccuracy:true,maximumAge:0});else gpsMsg='GPS not available';
+  try{navigator.wakeLock&&navigator.wakeLock.request('screen')}catch(e){}
+  wmsg('Sensors on. Stand still for 3 seconds, then walk 10 to 20 m outdoors.');
+  setTimeout(()=>{if(!nIMU)wmsg('No motion data. Open this page over HTTPS, directly in Chrome or Safari on a phone.')},2500)};
+$('#wreset').onclick=()=>{P.reset();P.tun=false;dots.forEach(d=>d.remove());dots=[];wsel=false;wlen=-1;wC.setLatLngs([]);wN.setLatLngs([]);wT.setLatLngs([])};
+function walkFrame(){const now=performance.now()/1e3;P.lost=!!(started&&P.hd!==null&&now-lastFix>6);
+  if(P.hd!==null&&P.o){const q=wll(P.x,P.y);if(!wOn){mW.addTo(map);wOn=true}mW.setLatLng(q);rot(mW,P.hd*R2D);
+    if(P.trail.length!==wlen){wlen=P.trail.length;const segs=[[],[]];let cur,f=-1,prev=null;
+      for(const p of P.trail){const z=wll(p[0],p[1]);if(p[2]!==f){cur=prev?[prev]:[];segs[p[2]].push(cur);f=p[2]}cur.push(z);prev=z}
+      wC.setLatLngs([...segs[0],...segs[1]]);wN.setLatLngs(segs[0]);wT.setLatLngs(segs[1])}
+    if(follow&&tick%6===0)map.panTo(q,{animate:false})}}
+
+// ---- mode, panels, header buttons ----
+function setMode(m){mode=m;document.body.dataset.mode=m;$('#m-drive').setAttribute('aria-selected',String(m==='drive'));$('#m-walk').setAttribute('aria-selected',String(m==='walk'));playing=false;setPlay();follow=false;
+  if(m==='walk'){driveL.forEach(l=>l.remove());[pS,pD,mT,mE].forEach(l=>l.remove());[wC,wN,wT].forEach(l=>l.addTo(map));dots.forEach(d=>d.addTo(map));map.setMaxBounds(null);map.setMinZoom(3)}
+  else{[wC,wN,wT,mW].forEach(l=>l.remove());wOn=false;dots.forEach(d=>d.remove());map.setMaxBounds(KMAX);map.setMinZoom(7);driveL.forEach(l=>l.addTo(map));pS.addTo(map);if(dest)pD.addTo(map);rebuild()}
+  setTimeout(size,50)}
+$('#m-drive').onclick=()=>setMode('drive');$('#m-walk').onclick=()=>setMode('walk');
+$('#off').onclick=()=>{if(mode==='drive')manual=!manual;else P.tun=!P.tun};
+$('#about').onclick=()=>$('#dlg').showModal();
+$('#menu').onclick=()=>{const c=document.body.classList.toggle('nosearch');$('#menu').setAttribute('aria-expanded',String(!c));setTimeout(size,60)};
+function onMot(e){const a=e.accelerationIncludingGravity,g=e.rotationRate;if(!a||!g||a.x==null)return;const k=ios?-1:1;liveBuf.push([g.alpha||0,k*a.x,k*a.y]);if(liveBuf.length>200)liveBuf.shift()}
+$('#live').onclick=async()=>{if(live){live=false;removeEventListener('devicemotion',onMot);$('#live').textContent='Show my phone’s sensors';return}
+  ios=typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function';
+  try{if(ios&&await DeviceMotionEvent.requestPermission()!=='granted'){lmsg('Motion permission was denied.');return}}catch(e){lmsg('Motion permission error.');return}
+  live=true;liveBuf=[];addEventListener('devicemotion',onMot);$('#live').textContent='Showing live phone sensors (tap to stop)';
+  setTimeout(()=>{if(live&&!liveBuf.length)lmsg('No motion data. Phone sensors need a phone and an HTTPS page.')},2500)};
+
+// ---- sensor panel drawing ----
+const ic=$('#imu'),ix=ic.getContext('2d'),ec=$('#err'),ex=ec.getContext('2d');
+const col=()=>{const s=getComputedStyle(document.documentElement),g=n=>s.getPropertyValue(n).trim();return Object.fromEntries(['text','accent','raw','grid'].map(k=>[k,g('--'+k)]))};
+function size(){for(const c of[ic,ec]){c.width=c.clientWidth*devicePixelRatio;c.height=c.clientHeight*devicePixelRatio}map.invalidateSize()}
+function drawImu(C,B,names,rg,tk){const d=devicePixelRatio,W=ic.width,H=ic.height,n=names.length,h=H/n;ix.clearRect(0,0,W,H);
+  for(let j=0;j<n;j++){const y0=h*j+h/2;ix.strokeStyle=C.grid;ix.lineWidth=d;ix.beginPath();ix.moveTo(0,y0);ix.lineTo(W,y0);ix.stroke();
+    ix.beginPath();B.forEach((b,i)=>{const x=i/200*W,y=y0-Math.max(-1,Math.min(1,b[j]/rg[j]))*h*.4;i?ix.lineTo(x,y):ix.moveTo(x,y)});ix.strokeStyle=C.accent;ix.lineWidth=1.6*d;ix.stroke();
+    if(tk===j){ix.fillStyle=C.text;B.forEach((b,i)=>{if(b[2])ix.fillRect(i/200*W-d,h*j+16*d,2*d,h-22*d)})}
+    ix.fillStyle=C.text;ix.font=`600 ${12*d}px system-ui`;ix.textAlign='left';ix.fillText(names[j]+(B.length?'   '+B[B.length-1][j].toFixed(1):''),4*d,h*j+13*d)}}
+function drawErr(C,S,fl,mx,Ne,st){const d=devicePixelRatio,W=ec.width,H=ec.height;ex.clearRect(0,0,W,H);if(S[0].y.length<2)return;
+  const p=28*d,x=i=>p+i/Ne*(W-p-4*d),y=v=>H-14*d-v/mx*(H-26*d);
+  ex.fillStyle=C.raw;ex.globalAlpha=.22;for(let i=0;i<fl.length;i+=st)if(fl[i])ex.fillRect(x(i),0,x(st)-x(0)+1,H);ex.globalAlpha=1;
+  for(const s of S){ex.beginPath();for(let i=0;i<s.y.length;i+=st)i?ex.lineTo(x(i),y(s.y[i])):ex.moveTo(x(i),y(s.y[i]));ex.strokeStyle=s.c;ex.lineWidth=2.2*d;ex.stroke()}
+  ex.fillStyle=C.accent;ex.font=`${11*d}px system-ui`;ex.textAlign='left';ex.fillText(Math.round(mx)+' m',2*d,11*d);ex.fillText('0',2*d,H-3*d);ex.fillText('GNSS off shaded',p+3*d,H-3*d)}
+
+function frame(ts){const dt=Math.min((ts-last)/1000,.1);last=ts;tick++;const C=col();let isOff=false,pill='',nums='';
+  if(mode==='drive'){let o=null,n=-1;
+    if(sim){o=sim.out;
+      if(playing){acc+=dt*(+$('#spd').value)*HZ;const k=Math.floor(acc);acc-=k;
+        for(let i=0;i<k&&sim.step();i++){const m=o.tr.length-1;if(m%HZ===0){trailB.push(ll(...o.b[m]));
+          if(o.dr[m]){if(!inSeg){trailR.push([]);inSeg=true}trailR[trailR.length-1].push(ll(...o.raw[m]))}else inSeg=false;dirty=true}}
+        if(sim.done){playing=false;setPlay()}}
+      if(dirty&&tick%3===0){trailBL.setLatLngs(trailB);trailCL.setLatLngs(trailB);trailRL.setLatLngs(trailR);dirty=false}
+      n=o.tr.length-1;const R=win.R,t=n<0?R.at(0):o.tr[n],e=n<0?R.at(0):o.b[n],th=n<0?R.th(0):o.th[n],eh=n<0?R.th(0):o.bh[n];
+      mT.setLatLng(ll(t[0],t[1]));mE.setLatLng(ll(e[0],e[1]));rot(mT,90-th*R2D);rot(mE,90-eh*R2D);
+      if(follow&&tick%4===0)map.panTo(ll(t[0],t[1]),{animate:false})}
+    isOff=manual||!!(n>=0&&o.dr[n]);
+    pill=!sim?'No drive yet':isOff?(manual?'GNSS off (manual)':'GNSS off (tunnel)'):'GNSS on';
+    nums=n>=0?`Error now: raw ${o.er[n].toFixed(0)} m · navguard ${o.eb[n].toFixed(0)} m · ${(o.v[n]*3.6).toFixed(0)} km/h`:(sim?'Press play.':'Pick a destination to start.');
+    drawImu(C,live?liveBuf:o?o.imu.slice(-200).map(s=>[s[0]*R2D,s[1],s[2]]):[],live?['Gyro z °/s','Accel x m/s²','Accel y m/s²']:['Gyro (yaw) °/s','Accel forward m/s²','Accel sideways m/s²'],live?[120,12,12]:[40,4,4],-1);
+    if(o&&o.tr.length>1)drawErr(C,[{y:o.er,c:C.raw},{y:o.eb,c:C.text}],o.dr,o.mx,Math.max(o.tr.length,win.R.L/8.5*HZ),5);else drawErr(C,[{y:[]}],[],1,1,1)}
+  else{walkFrame();isOff=!!(P.tun||P.lost);
+    pill=!started?'Not started':P.hd===null?'Calibrating':isOff?(P.tun?'GNSS off (manual)':'GNSS off (signal lost)'):'GNSS on';
+    const E=P.err,e=E.length?E[E.length-1][1]:null;
+    nums=`Steps ${P.steps} · step ${P.sl.toFixed(2)} m · gyro bias ${(P.bias*R2D).toFixed(2)}°/s${e!==null?' · off GPS by '+e.toFixed(0)+' m':''} · ${gpsMsg}`;
+    drawImu(C,wbuf,['Gyro (yaw) °/s','Accel minus gravity m/s²'],[60,6],1);
+    const y=E.map(v=>v[1]);drawErr(C,[{y,c:C.text}],E.map(v=>v[2]),Math.max(10,...y),Math.max(E.length-1,1),1)}
+  $('#off').setAttribute('aria-pressed',String(isOff));$('#offt').textContent=isOff?'GNSS off':'GNSS on';
+  const m=$('#mode');m.textContent=pill;m.className='pill '+(isOff?'DR':'');$('#nums').textContent=nums;
+  requestAnimationFrame(frame)}
+addEventListener('resize',size);if(window.ResizeObserver){const ro=new ResizeObserver(size);ro.observe(ic);ro.observe(ec)}size();requestAnimationFrame(frame);setPlay();
+setTimeout(()=>{net=trainNet();rebuild();if(!ri)msg('Pick a popular destination below or search for one.')},60);
+})();
+</script></body></html>
